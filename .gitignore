@@ -1,0 +1,15 @@
+# Generated files and local data
+__pycache__/
+*.py[cod]
+reports/
+check_tt.log
+*.log
+tt_blocks.json
+*.bak
+*.tmp
+Thumbs.db
+.DS_Store
+
+# Local notes/reference material not part of the publishable project
+gost_2316.txt
+Новый текстовый документ.txt

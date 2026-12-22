@@ -1,0 +1,16 @@
+{
+  "marker": "teh_treb",
+  "mode": "auto",
+  "use_ai": true,
+  "use_windows_spell": false,
+  "ai_timeout": 240,
+  "ai_batch": 12,
+  "python_exe": "",
+  "assembly_enabled": true,
+  "assembly_search_home": true,
+  "assembly_scan_seconds": 12,
+  "assembly_max_files": 5000,
+  "assembly_max_file_bytes": 33554432,
+  "assembly_max_candidates": 12,
+  "assembly_search_dirs": []
+}
