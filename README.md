@@ -49,6 +49,10 @@ HTML-отчёт создаётся в локальном каталоге `repor
 
 [Открыть пример HTML-отчёта](https://maxximkas.github.io/tt-checker/report.html).
 
+### Skill для другого CAD/PLM
+
+[Инструкция SKILL.md для переноса checker на другую систему моделирования и версионирования](.agents/skills/other-cad-plm/SKILL.md).
+
 ## Настройки
 
 Файл `check_tt_config.json`:
