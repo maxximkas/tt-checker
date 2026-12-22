@@ -47,7 +47,7 @@ HTML-отчёт создаётся в локальном каталоге `repor
 
 ![Форма checker с чертежом](docs/screenshots/1.png)
 
-[Скриншот BMP](docs/screenshots/1.bmp) · [Открыть пример HTML-отчёта](docs/report.html).
+[Открыть пример HTML-отчёта](https://maxximkas.github.io/tt-checker/report.html).
 
 ## Настройки
 
