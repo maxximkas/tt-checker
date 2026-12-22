@@ -67,6 +67,7 @@ HTML-отчёт создаётся в локальном каталоге `repor
 - `tt_base.json`, `tt_words.txt` — база требований и терминов;
 - `tt_ai.py`, `tt_spell_windows.py` — необязательные помощники;
 - `ru_RU.dic`, `ru_RU.aff` — hunspell-словарь;
+- `assets/check_tt.png` — иконка кнопки «Проверить и открыть отчёт»;
 - `test_checker.py` — автономные тесты;
 - `check_tt_config.json` — настройки по умолчанию.
 

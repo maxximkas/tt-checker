@@ -1497,7 +1497,17 @@ def show_ui(part):
             except Exception:
                 pass
 
-        button = ttk.Button(buttons, text="Проверить и открыть отчёт", command=on_check)
+        icon_image = None
+        icon_path = os.path.join(PROJECT_DIR, "assets", "check_tt.png")
+        try:
+            icon_image = tk.PhotoImage(file=icon_path)
+            button = ttk.Button(buttons, text="Проверить и открыть отчёт",
+                                command=on_check, image=icon_image, compound="left")
+            # PhotoImage must remain referenced for the lifetime of the button.
+            button._check_tt_icon = icon_image
+        except Exception as e:
+            log("Иконка кнопки не загружена (%r); используется текст" % (e,))
+            button = ttk.Button(buttons, text="Проверить и открыть отчёт", command=on_check)
         button.pack(side="right")
         ttk.Button(buttons, text="Закрыть", command=close).pack(side="right", padx=8)
         root.protocol("WM_DELETE_WINDOW", close)
