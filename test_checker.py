@@ -642,7 +642,18 @@ assert na._norm_designation(base_designation + "МЭ_001") == na._norm_designati
 assert na._norm_designation(base_designation) == base_designation.casefold()
 assert na._matches_occurrence({"number": base_designation, "name": "x"},
                               [{"number": base_designation + "СБ", "name": "x"}])
-print("15c. designation normalization OK")
+
+class Drawing3D:
+    def GetStringAttribute(self, title):
+        return base_designation if title == na.DRAWING_3D_TITLE else ""
+
+assert na.drawing_3d_designation(Drawing3D()) == base_designation
+primary = {"number": base_designation, "name": "x"}
+assert na._matches_identity({"number": base_designation + "СБ", "name": "x"}, [], primary)
+assert not na._matches_identity({"number": base_designation, "name": "y"}, [], primary)
+assert not na._matches_identity({"number": "ДРУГОЕ", "name": "x"}, [], primary)
+assert na._matches_identity({"number": base_designation, "name": ""}, [], primary)
+print("15c. designation normalization and 3D primary OK")
 
 # Several loaded assemblies require an explicit choice; one is automatic.
 other_root = AttrObject(children=[attr_component("1", "OTHER-1", "Other", 30)], tag=31)

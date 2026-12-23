@@ -23,6 +23,7 @@ KNOWN_TITLES = (
     "ОБОЗНАЧЕНИЕ", "НАИМЕНОВАНИЕ", "TC_DESIGNATION", "TC_NAME",
     "DB_PART_TYPE", "DB_PART_MFKID",
 )
+DRAWING_3D_TITLE = "ОБОЗНАЧЕНИЕ 3D"
 
 
 def _text(value):
@@ -188,6 +189,14 @@ def _identity(obj, attributes=None):
 
 def _part_path(part):
     return _text(_get(part, "FullPath"))
+
+
+def drawing_3d_designation(part):
+    """Read the drawing's 3D designation through the official part API."""
+    value = _text(_call(part, "GetStringAttribute", DRAWING_3D_TITLE))
+    if not value:
+        value = _text(_call(part, "GetStringUserAttribute", DRAWING_3D_TITLE, -1))
+    return value
 
 
 def _same_path(a, b):
@@ -406,6 +415,21 @@ def _matches_occurrence(candidate, occurrences):
         if not number and name and candidate_name and name == candidate_name:
             return True
     return False
+
+
+def _matches_identity(candidate, occurrences, primary=None):
+    """Match occurrence identity, optionally preferring document 3D designation."""
+    if not primary or not primary.get("number"):
+        return _matches_occurrence(candidate, occurrences)
+    candidate_number = _norm_designation(candidate.get("number"))
+    if not candidate_number or candidate_number != _norm_designation(primary["number"]):
+        return False
+    candidate_name = _norm(candidate.get("name"))
+    primary_name = _norm(primary.get("name"))
+    # If both names are known, a different name is not a safe match.
+    if primary_name and candidate_name and candidate_name != primary_name:
+        return False
+    return True
 
 
 def _is_document(identity):
@@ -698,7 +722,7 @@ def _finish_records(records, selector, diagnostics):
     return selected
 
 
-def _verify_paths(paths, part, occurrences, session, loaded, diagnostics, limit=12):
+def _verify_paths(paths, part, occurrences, session, loaded, diagnostics, limit=12, primary=None):
     """Open native-token candidates and return all distinct valid records."""
     records, signatures = [], set()
     drawing_path = _part_path(part)
@@ -710,14 +734,14 @@ def _verify_paths(paths, part, occurrences, session, loaded, diagnostics, limit=
             diagnostics.append("Не удалось открыть candidate: %s" % path)
             continue
         identity = _identity(candidate)
-        if not _matches_occurrence(identity, occurrences):
+        if not _matches_identity(identity, occurrences, primary):
             continue
         if _is_document(identity):
             continue
         if not _ensure_full_load(session, candidate, diagnostics):
             continue
         identity = _identity(candidate)
-        if not _matches_occurrence(identity, occurrences) or _is_document(identity):
+        if not _matches_identity(identity, occurrences, primary) or _is_document(identity):
             continue
         index = build_callout_index(candidate, diagnostics)
         if not _is_assembly(candidate, identity, index) or not index.get("entries"):
@@ -755,12 +779,18 @@ def discover_assembly(part, log=None, config=None, selector=None):
         return index
     occurrences = _prefer_assembly_occurrences(drawing_occurrences(part))
     drawing_identity = _identity(part)
+    primary = None
+    direct_designation = drawing_3d_designation(part)
+    if direct_designation:
+        primary = {"number": direct_designation,
+                   "name": drawing_identity.get("name") or ""}
+        diagnostics.append("ОБОЗНАЧЕНИЕ 3D документа: %s" % direct_designation)
     if drawing_identity.get("number") and all(
             _norm_designation(item.get("number")) != _norm_designation(drawing_identity.get("number"))
             for item in occurrences):
         # The drawing itself can carry СБ/МЭ while the assembly does not.
         occurrences.append(drawing_identity)
-    if not occurrences:
+    if not occurrences and not primary:
         diagnostics.append("В чертеже не найдены top-level component occurrence")
         return index
     loaded = _loaded_parts(session)
@@ -771,14 +801,14 @@ def discover_assembly(part, log=None, config=None, selector=None):
         if _same_path(_part_path(candidate), _part_path(part)):
             continue
         identity = _identity(candidate)
-        if not _matches_occurrence(identity, occurrences):
+        if not _matches_identity(identity, occurrences, primary):
             continue
         if _is_document(identity):
             continue
         if not _ensure_full_load(session, candidate, diagnostics):
             continue
         identity = _identity(candidate)
-        if not _matches_occurrence(identity, occurrences) or _is_document(identity):
+        if not _matches_identity(identity, occurrences, primary) or _is_document(identity):
             continue
         candidate_index = build_callout_index(candidate, diagnostics)
         if not _is_assembly(candidate, identity, candidate_index) or not candidate_index.get("entries"):
@@ -806,11 +836,13 @@ def discover_assembly(part, log=None, config=None, selector=None):
         except Exception:
             pass
         tokens = []
+        if primary:
+            tokens.extend(_tokens(primary))
         for occurrence in occurrences:
             tokens.extend(_tokens(occurrence))
         tokens = list(dict.fromkeys(tokens))
         if not tokens:
-            diagnostics.append("Не удалось получить native identifier occurrence")
+            diagnostics.append("Не удалось получить native identifier или ОБОЗНАЧЕНИЕ 3D")
             return index
         timeout = float(config.get("assembly_scan_seconds", 12))
         max_files = int(config.get("assembly_max_files", 5000))
@@ -835,8 +867,9 @@ def discover_assembly(part, log=None, config=None, selector=None):
             if not paths:
                 continue
             diagnostics.append("Найдено %d candidate .prt по native identifier" % len(paths))
-            records = _verify_paths(paths, part, occurrences, session, loaded,
-                                    diagnostics, limit=max_candidates)
+            records = _verify_paths(paths, part, occurrences or ([primary] if primary else []),
+                                    session, loaded, diagnostics, limit=max_candidates,
+                                    primary=primary)
             if records:
                 return _finish_records(records, selector, diagnostics)
             if slow:
@@ -852,7 +885,10 @@ def discover_assembly(part, log=None, config=None, selector=None):
                     options.SetInterpartData(old_interpart[0], old_interpart[1])
         except Exception:
             pass
-    diagnostics.append("Assembly по чертежу не найдена; имена CALLOUT останутся неопределенными")
+    if primary:
+        diagnostics.append("Assembly по ОБОЗНАЧЕНИЮ 3D '%s' не найдена; имена CALLOUT останутся неопределенными" % primary["number"])
+    else:
+        diagnostics.append("Assembly по чертежу не найдена; имена CALLOUT останутся неопределенными")
     index["diagnostics"] = diagnostics
     if log:
         for message in diagnostics:
