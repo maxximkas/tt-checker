@@ -24,7 +24,7 @@ KNOWN_TITLES = (
     "DB_PART_TYPE", "DB_PART_MFKID",
 )
 DRAWING_3D_TITLE = "ОБОЗНАЧЕНИЕ 3D"
-REVISION_TITLES = ("НОМЕР ИЗМЕНЕНИЯ 3D", "DB_PART_REV", "НОМЕР ИЗМЕНЕНИЯ")
+REVISION_TITLES = ("DB_PART_REV", "НОМЕР ИЗМЕНЕНИЯ 3D", "НОМЕР ИЗМЕНЕНИЯ")
 
 
 def _text(value):
@@ -257,6 +257,34 @@ def _norm_revision(value):
     return text.casefold()
 
 
+def _revision_matches(candidate, reference, require_revision=False):
+    candidate = _norm_revision(candidate)
+    reference = _norm_revision(reference)
+    if not reference:
+        return True
+    if candidate and candidate != reference:
+        return False
+    return not (require_revision and not candidate)
+
+
+def _reference_occurrence(occurrences, designation):
+    """Find the occurrence that references the requested assembly designation."""
+    for item in occurrences:
+        if _norm_designation(item.get("number")) == _norm_designation(designation):
+            return item
+    return None
+
+
+def _primary_identity(drawing_identity, occurrences, direct_designation):
+    """Build primary identity using the referenced occurrence, not drawing revision."""
+    if not direct_designation:
+        return None
+    reference = _reference_occurrence(occurrences, direct_designation)
+    return {"number": direct_designation,
+            "name": (reference or {}).get("name") or drawing_identity.get("name") or "",
+            "revision": (reference or {}).get("revision") or ""}
+
+
 def _position_key(value):
     text = re.sub(r"\s+", "", _text(value))
     if re.fullmatch(r"\d+", text):
@@ -418,7 +446,7 @@ def drawing_occurrences(part):
     for component in _items(_call(root, "GetChildren")):
         if component is None:
             continue
-        identity = _identity(component)
+        identity = _identity(component, include_revision=True)
         identity["tag"] = _text(_get(component, "Tag"))
         result.append(identity)
     return result
@@ -430,16 +458,17 @@ def _prefer_assembly_occurrences(occurrences):
     return typed or occurrences
 
 
-def _matches_occurrence(candidate, occurrences):
+def _matches_occurrence(candidate, occurrences, require_revision=False):
     candidate_number = _norm_designation(candidate.get("number"))
     candidate_name = _norm(candidate.get("name"))
+    candidate_revision = candidate.get("revision")
     for occurrence in occurrences:
         number = _norm_designation(occurrence.get("number"))
         name = _norm(occurrence.get("name"))
-        if number and candidate_number and number == candidate_number:
-            return True
-        # A missing number is allowed only with an exact, non-empty name match.
-        if not number and name and candidate_name and name == candidate_name:
+        number_match = bool(number and candidate_number and number == candidate_number)
+        name_match = bool(not number and name and candidate_name and name == candidate_name)
+        if (number_match or name_match) and _revision_matches(
+                candidate_revision, occurrence.get("revision"), require_revision):
             return True
     return False
 
@@ -447,7 +476,7 @@ def _matches_occurrence(candidate, occurrences):
 def _matches_identity(candidate, occurrences, primary=None, require_revision=False):
     """Match occurrence identity, optionally preferring document 3D designation."""
     if not primary or not primary.get("number"):
-        return _matches_occurrence(candidate, occurrences)
+        return _matches_occurrence(candidate, occurrences, require_revision)
     candidate_number = _norm_designation(candidate.get("number"))
     if not candidate_number or candidate_number != _norm_designation(primary["number"]):
         return False
@@ -456,16 +485,8 @@ def _matches_identity(candidate, occurrences, primary=None, require_revision=Fal
     # If both names are known, a different name is not a safe match.
     if primary_name and candidate_name and candidate_name != primary_name:
         return False
-    primary_revision = _norm_revision(primary.get("revision"))
-    candidate_revision = _norm_revision(candidate.get("revision"))
-    if primary_revision:
-        if candidate_revision and candidate_revision != primary_revision:
-            return False
-        # Before full load a missing revision is only provisional.  After
-        # loading it is required, so an unverified revision is not accepted.
-        if require_revision and not candidate_revision:
-            return False
-    return True
+    return _revision_matches(candidate.get("revision"), primary.get("revision"),
+                             require_revision)
 
 
 def _is_document(identity):
@@ -762,7 +783,8 @@ def _verify_paths(paths, part, occurrences, session, loaded, diagnostics, limit=
     """Open native-token candidates and return all distinct valid records."""
     records, signatures = [], set()
     drawing_path = _part_path(part)
-    with_revision = bool(primary and primary.get("number"))
+    with_revision = bool((primary and primary.get("number")) or
+                         any(_norm_revision(item.get("revision")) for item in occurrences))
     for path in _rank_paths(paths, part, occurrences)[:limit]:
         if _same_path(path, drawing_path):
             continue
@@ -819,13 +841,12 @@ def discover_assembly(part, log=None, config=None, selector=None):
     primary = None
     direct_designation = drawing_3d_designation(part)
     if direct_designation:
-        primary_revision = part_revision(part)
-        primary = {"number": direct_designation,
-                   "name": drawing_identity.get("name") or "",
-                   "revision": primary_revision}
+        primary = _primary_identity(drawing_identity, occurrences, direct_designation)
         diagnostics.append("ОБОЗНАЧЕНИЕ 3D документа: %s" % direct_designation)
-        if primary_revision:
-            diagnostics.append("НОМЕР ИЗМЕНЕНИЯ 3D документа: %s" % primary_revision)
+        if primary["revision"]:
+            diagnostics.append("Ревизия referenced assembly (occurrence DB_PART_REV): %s" % primary["revision"])
+        else:
+            diagnostics.append("Ревизия referenced assembly не указана в occurrence")
     if drawing_identity.get("number") and all(
             _norm_designation(item.get("number")) != _norm_designation(drawing_identity.get("number"))
             for item in occurrences):
@@ -838,7 +859,8 @@ def discover_assembly(part, log=None, config=None, selector=None):
     related = _items(_call(part, "GetInterpartParents")) + _items(_call(part, "GetInterpartChildren"))
     loaded = related + loaded
     records = []
-    with_revision = bool(primary and primary.get("number"))
+    with_revision = bool((primary and primary.get("number")) or
+                         any(_norm_revision(item.get("revision")) for item in occurrences))
     for candidate in loaded:
         if _same_path(_part_path(candidate), _part_path(part)):
             continue

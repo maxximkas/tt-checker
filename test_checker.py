@@ -666,7 +666,23 @@ assert na._matches_identity({"number": base_designation + "СБ", "name": "x", "
 assert not na._matches_identity({"number": base_designation, "name": "x", "revision": "001"}, [], primary_revision)
 assert na._matches_identity({"number": base_designation, "name": "x"}, [], primary_revision)
 assert not na._matches_identity({"number": base_designation, "name": "x"}, [], primary_revision, require_revision=True)
-print("15c. designation, 3D primary and revision OK")
+reference = na._reference_occurrence(
+    [{"number": base_designation, "name": "x", "revision": "001"}],
+    base_designation + "СБ")
+assert reference and reference["revision"] == "001"
+primary_from_reference = na._primary_identity(
+    {"number": base_designation + "СБ", "name": "x", "revision": "000"},
+    [{"number": base_designation, "name": "x", "revision": "001"}],
+    base_designation)
+assert primary_from_reference["revision"] == "001"
+assert na._primary_identity({"number": base_designation + "СБ", "revision": "000"}, [],
+                            base_designation)["revision"] == ""
+occurrence = [{"number": base_designation, "name": "x", "revision": "001"}]
+assert na._matches_occurrence({"number": base_designation + "СБ", "name": "x", "revision": "001"}, occurrence)
+assert not na._matches_occurrence({"number": base_designation, "name": "x", "revision": "000"}, occurrence)
+assert na._matches_occurrence({"number": base_designation, "name": "x"}, occurrence)
+assert not na._matches_occurrence({"number": base_designation, "name": "x"}, occurrence, require_revision=True)
+print("15c. designation, 3D primary and reference revision OK")
 
 # Several loaded assemblies require an explicit choice; one is automatic.
 other_root = AttrObject(children=[attr_component("1", "OTHER-1", "Other", 30)], tag=31)
