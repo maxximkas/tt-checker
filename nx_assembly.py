@@ -367,9 +367,9 @@ def _callout_entries(components):
 def build_callout_index(assembly, diagnostics=None):
     """Build {normalized position: [part attributes]} from an assembly part.
 
-    Position numbers can be stored on components at different assembly levels.
-    Always walk the complete tree.  lookup_callout() remains conservative:
-    different parts with the same CALLOUT produce ambiguity instead of a guess.
+    Only top-level components of the selected assembly are indexed.
+    Nested descendants are intentionally not loaded or included: drawing
+    positions belong to the assembly's top level.
     """
     diagnostics = diagnostics if diagnostics is not None else []
     root = _root(assembly)
@@ -377,7 +377,9 @@ def build_callout_index(assembly, diagnostics=None):
         diagnostics.append("У assembly нет ComponentAssembly.RootComponent")
         return {"assembly": _part_path(assembly), "parts": {}, "entries": [],
                 "diagnostics": diagnostics}
-    entries = _callout_entries(_walk_components(root))
+    direct = [component for component in _items(_call(root, "GetChildren"))
+              if component is not None]
+    entries = _callout_entries(direct)
     parts = {}
     for entry in entries:
         parts.setdefault(_position_key(entry["callout"]), []).append(entry)
@@ -512,12 +514,26 @@ def _loaded_parts(session):
         return []
 
 
-def _ensure_full_load(session, part, diagnostics=None):
-    """Best-effort full load of one candidate, restoring NX load options.
+def _nx_load_defaults():
+    """Return NX options that avoid loading component parts and parents."""
+    import NXOpen
+    components = getattr(NXOpen.LoadOptions.LoadComponents, "NotSet", None)
+    if components is None:
+        components = getattr(NXOpen.LoadOptions.LoadComponents, "LastSet", None)
+    if components is None:
+        components = getattr(NXOpen.LoadOptions.LoadComponents, "All", None)
+    parent = getattr(NXOpen.LoadOptions.Parent, "Partial", None)
+    if parent is None:
+        parent = getattr(NXOpen.LoadOptions.Parent, "All", None)
+    return components, parent
 
-    Already loaded parts can still have unloaded occurrences/attributes.  The
-    checker must not build a partial CALLOUT index from such a part.  Mock and
-    older NX APIs without LoadOptions retain the previous best-effort behavior.
+
+def _ensure_full_load(session, part, diagnostics=None, include_children=False):
+    """Fully load only the selected part, optionally without its children.
+
+    The default is deliberately top-level-only: no recursive component load and
+    no recursive parent load.  Mock and older NX APIs without LoadOptions retain
+    the previous best-effort behavior.
     """
     diagnostics = diagnostics if diagnostics is not None else []
     try:
@@ -531,19 +547,18 @@ def _ensure_full_load(session, part, diagnostics=None):
     old_components = _get(options, "ComponentsToLoad")
     old_interpart = _call(options, "GetInterpartData")
     try:
-        import NXOpen
         options.UsePartialLoading = False
         try:
-            options.ComponentsToLoad = NXOpen.LoadOptions.LoadComponents.All
-        except Exception:
-            pass
-        try:
-            options.SetInterpartData(True, NXOpen.LoadOptions.Parent.All)
+            components, parent = _nx_load_defaults()
+            if components is not None:
+                options.ComponentsToLoad = components
+            if parent is not None:
+                options.SetInterpartData(True, parent)
         except Exception:
             pass
         ensure = getattr(parts, "EnsurePartsLoadedFully", None)
         if ensure is not None:
-            ensure([part], True)
+            ensure([part], include_children)
         return True
     except Exception as e:
         diagnostics.append("Полная загрузка assembly не удалась: %s (%r)" %
@@ -745,13 +760,43 @@ def _choose_record(chosen, records):
     return None
 
 
-def _finish_records(records, selector, diagnostics):
+def _finish_records(records, selector, diagnostics, session=None, primary=None, occurrences=None):
     if not records:
         return _empty_index(diagnostics)
+
+    def prepare(record):
+        if session is None:
+            return record["index"]
+        if not _ensure_full_load(session, record["part"], diagnostics,
+                                 include_children=False):
+            return None
+        with_revision = bool((primary and primary.get("number")) or
+                             any(_norm_revision(item.get("revision"))
+                                 for item in occurrences or []))
+        identity = _identity(record["part"], include_revision=with_revision)
+        if not _matches_identity(identity, occurrences or [], primary,
+                                 require_revision=True):
+            diagnostics.append("Selected assembly failed identity/revision verification: %s" %
+                               record["path"])
+            return None
+        index = build_callout_index(record["part"], diagnostics)
+        if not index.get("entries"):
+            diagnostics.append("Selected assembly has no top-level CALLOUT: %s" %
+                               record["path"])
+            return None
+        record["identity"] = identity
+        record["index"] = index
+        record["signature"] = _index_signature(identity, index)
+        return index
+
     if len(records) == 1:
-        result = records[0]["index"]
-        result["diagnostics"] = diagnostics
-        result["selection"] = "automatic"
+        result = prepare(records[0])
+        if result is None:
+            result = _empty_index(diagnostics)
+            result["status"] = "load_failed"
+        else:
+            result["diagnostics"] = diagnostics
+            result["selection"] = "automatic"
         return result
     diagnostics.append("Найдено несколько assembly: " +
                        " | ".join(_candidate_label(record) for record in records))
@@ -773,7 +818,11 @@ def _finish_records(records, selector, diagnostics):
         result["status"] = "cancelled"
         result["diagnostics"] = diagnostics
         return result
-    selected = record["index"]
+    selected = prepare(record)
+    if selected is None:
+        result["status"] = "load_failed"
+        result["diagnostics"] = diagnostics
+        return result
     selected["diagnostics"] = diagnostics
     selected["selection"] = "user"
     return selected
@@ -797,13 +846,10 @@ def _verify_paths(paths, part, occurrences, session, loaded, diagnostics, limit=
             continue
         if _is_document(identity):
             continue
-        if not _ensure_full_load(session, candidate, diagnostics):
-            continue
-        identity = _identity(candidate, include_revision=with_revision)
-        if not _matches_identity(identity, occurrences, primary, require_revision=True) or _is_document(identity):
-            continue
         index = build_callout_index(candidate, diagnostics)
-        if not _is_assembly(candidate, identity, index) or not index.get("entries"):
+        if not _is_assembly(candidate, identity, index):
+            continue
+        if not index.get("entries") and "ASSY" not in _text(identity.get("type")).upper():
             continue
         signature = _index_signature(identity, index)
         if signature in signatures:
@@ -869,17 +915,15 @@ def discover_assembly(part, log=None, config=None, selector=None):
             continue
         if _is_document(identity):
             continue
-        if not _ensure_full_load(session, candidate, diagnostics):
-            continue
-        identity = _identity(candidate, include_revision=with_revision)
-        if not _matches_identity(identity, occurrences, primary, require_revision=True) or _is_document(identity):
-            continue
         candidate_index = build_callout_index(candidate, diagnostics)
-        if not _is_assembly(candidate, identity, candidate_index) or not candidate_index.get("entries"):
+        if not _is_assembly(candidate, identity, candidate_index):
+            continue
+        if not candidate_index.get("entries") and "ASSY" not in _text(identity.get("type")).upper():
             continue
         _add_record(records, _record(candidate, candidate_index, identity))
     if records:
-        return _finish_records(records, selector, diagnostics)
+        return _finish_records(records, selector, diagnostics, session=session,
+                               primary=primary, occurrences=occurrences)
 
     options = None
     old_partial = None
@@ -890,13 +934,13 @@ def discover_assembly(part, log=None, config=None, selector=None):
         old_partial = _get(options, "UsePartialLoading")
         old_components = _get(options, "ComponentsToLoad")
         old_interpart = _call(options, "GetInterpartData")
-        options.UsePartialLoading = False
+        options.UsePartialLoading = True
         try:
-            options.ComponentsToLoad = NXOpen.LoadComponents.All
-        except Exception:
-            pass
-        try:
-            options.SetInterpartData(True, NXOpen.LoadOptions.Parent.All)
+            components, parent = _nx_load_defaults()
+            if components is not None:
+                options.ComponentsToLoad = components
+            if parent is not None:
+                options.SetInterpartData(True, parent)
         except Exception:
             pass
         tokens = []
@@ -935,7 +979,8 @@ def discover_assembly(part, log=None, config=None, selector=None):
                                     session, loaded, diagnostics, limit=max_candidates,
                                     primary=primary)
             if records:
-                return _finish_records(records, selector, diagnostics)
+                return _finish_records(records, selector, diagnostics, session=session,
+                                       primary=primary, occurrences=occurrences)
             if slow:
                 break
     except Exception as exc:

@@ -585,8 +585,8 @@ assert measurement_page.count('class="nx-position-unknown"') == 1
 no_index_page = nx.render_text("поз. 9 и 30 Гц", {}, None)
 assert ">9</span>" in no_index_page and ">30</span>" not in no_index_page
 
-# All assembly levels are indexed. Different parts with the same CALLOUT must
-# remain ambiguous instead of arbitrarily preferring direct or nested entries.
+# Only top-level components are indexed. Nested descendants are intentionally
+# excluded; direct duplicate CALLOUT values remain ambiguous.
 nested_local = attr_component("50", "NESTED-50", "Nested local", 15)
 direct_fifty = attr_component("50", "DIRECT-50", "Direct fifty", 16)
 level_root = AttrObject(children=[AttrObject(children=[nested_local], tag=17),
@@ -595,15 +595,15 @@ level_assembly = AssemblyPart("C:/mock/level.prt",
                               [("DB_PART_NO", "ASSY-LEVEL"),
                                ("DB_PART_TYPE", "SPB5_Assy")], level_root)
 level_index = na.build_callout_index(level_assembly)
-assert len(level_index["entries"]) == 2
-assert na.lookup_callout(level_index, "50")[1] == "ambiguous"
+assert len(level_index["entries"]) == 1
+assert na.lookup_callout(level_index, "50")[0]["designation"] == "DIRECT-50"
 fallback_root = AttrObject(children=[AttrObject(children=[
     attr_component("7", "FALLBACK-7", "Fallback", 19)], tag=20)], tag=21)
 fallback_assembly = AssemblyPart("C:/mock/fallback.prt",
                                  [("DB_PART_NO", "ASSY-FALLBACK"),
                                   ("DB_PART_TYPE", "SPB5_Assy")], fallback_root)
 fallback_index = na.build_callout_index(fallback_assembly)
-assert na.lookup_callout(fallback_index, "7")[0]["designation"] == "FALLBACK-7"
+assert na.lookup_callout(fallback_index, "7")[1] == "missing"
 print("15. assembly CALLOUT index and plain positions OK")
 
 # The loaded-part path must not require file scanning or change the drawing.
@@ -766,7 +766,7 @@ try:
     assert na._ensure_full_load(session, object(), diagnostics)
     assert len(parts.calls) == 1 and not diagnostics, (parts.calls, diagnostics)
     _parts, flag, partial, components, interpart = parts.calls[0]
-    assert flag is True and partial is False and components == "ALL"
+    assert flag is False and partial is False and components == "ALL"
     assert interpart == (True, "PARENT_ALL")
     assert parts.LoadOptions.UsePartialLoading is True
     assert parts.LoadOptions.ComponentsToLoad == "PARTIAL"
