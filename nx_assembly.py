@@ -514,6 +514,25 @@ def _loaded_parts(session):
         return []
 
 
+def _enable_ngc_components(diagnostics=None):
+    """Enable NGC components before NX reads an assembly component tree.
+
+    NX reads UGII_ALLOW_NGC_IN_UGOPEN while building/traversing that tree.
+    Setting it after an earlier GetChildren() call does not rebuild an already
+    cached tree; the caller must then reopen the assembly or restart NX.
+    """
+    try:
+        old = os.environ.get("UGII_ALLOW_NGC_IN_UGOPEN")
+        os.environ["UGII_ALLOW_NGC_IN_UGOPEN"] = "YES"
+    except Exception as exc:
+        if diagnostics is not None:
+            diagnostics.append("Не удалось включить NGC для CALLOUT: %r" % (exc,))
+        return False
+    if diagnostics is not None and old != "YES":
+        diagnostics.append("UGII_ALLOW_NGC_IN_UGOPEN=YES: NGC включены для чтения component tree")
+    return True
+
+
 def _nx_load_defaults():
     """Return NX options that avoid loading component parts and parents."""
     import NXOpen
@@ -876,6 +895,7 @@ def discover_assembly(part, log=None, config=None, selector=None):
     if not config.get("assembly_enabled", True):
         diagnostics.append("Поиск assembly отключен в конфигурации")
         return index
+    _enable_ngc_components(diagnostics)
     try:
         import NXOpen
         session = NXOpen.Session.GetSession()

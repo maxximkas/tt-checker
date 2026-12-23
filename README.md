@@ -25,7 +25,10 @@ referenced assembly берется из occurrence (`DB_PART_REV`), а не из
 выполняется только после выбора одной assembly и с `includeChildren=False`.
 CALLOUT-индекс строится только для top-level components выбранной assembly;
 вложенные дети не загружаются и не индексируются. При неоднозначности имя
-не выбирается.
+не выбирается. Перед чтением component tree checker устанавливает
+`UGII_ALLOW_NGC_IN_UGOPEN=YES`, чтобы `GetChildren()` не отбрасывал NGC-компоненты.
+Если assembly уже была прочитана без этого env, переоткрой её или перезапусти NX:
+иначе может остаться закешированное дерево без NGC.
 
 ## Цвета в отчёте
 

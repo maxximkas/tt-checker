@@ -633,6 +633,7 @@ finally:
 assert discovered["assembly"] == "C:/mock/assembly.prt", discovered
 assert na.lookup_callout(discovered, "4")[0]["tooltip"] == "SOCKET-4 — Socket"
 assert discovered.get("selection") == "automatic"
+assert os.environ.get("UGII_ALLOW_NGC_IN_UGOPEN") == "YES"
 print("15b. automatic loaded-assembly discovery OK")
 
 # Designation matching ignores whitespace and document suffixes, not the base number.
