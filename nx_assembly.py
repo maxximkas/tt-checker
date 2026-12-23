@@ -303,10 +303,9 @@ def _callout_entries(components):
 def build_callout_index(assembly, diagnostics=None):
     """Build {normalized position: [part attributes]} from an assembly part.
 
-    Position numbers belong to the selected assembly's direct components.
-    Nested assemblies have their own numbering and must not be mixed into the
-    parent index.  A recursive fallback is used only when the direct level has
-    no CALLOUT attributes at all (some NX assemblies expose that structure).
+    Position numbers can be stored on components at different assembly levels.
+    Always walk the complete tree.  lookup_callout() remains conservative:
+    different parts with the same CALLOUT produce ambiguity instead of a guess.
     """
     diagnostics = diagnostics if diagnostics is not None else []
     root = _root(assembly)
@@ -314,14 +313,7 @@ def build_callout_index(assembly, diagnostics=None):
         diagnostics.append("У assembly нет ComponentAssembly.RootComponent")
         return {"assembly": _part_path(assembly), "parts": {}, "entries": [],
                 "diagnostics": diagnostics}
-    direct = [component for component in _items(_call(root, "GetChildren"))
-              if component is not None]
-    entries = _callout_entries(direct)
-    if not entries:
-        entries = _callout_entries(_walk_components(root))
-        if entries:
-            diagnostics.append("CALLOUT найден только во вложенных компонентах; "
-                               "использован fallback-индекс")
+    entries = _callout_entries(_walk_components(root))
     parts = {}
     for entry in entries:
         parts.setdefault(_position_key(entry["callout"]), []).append(entry)
