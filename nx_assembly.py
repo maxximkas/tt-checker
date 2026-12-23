@@ -24,6 +24,7 @@ KNOWN_TITLES = (
     "DB_PART_TYPE", "DB_PART_MFKID",
 )
 DRAWING_3D_TITLE = "ОБОЗНАЧЕНИЕ 3D"
+REVISION_TITLES = ("НОМЕР ИЗМЕНЕНИЯ 3D", "DB_PART_REV", "НОМЕР ИЗМЕНЕНИЯ")
 
 
 def _text(value):
@@ -173,9 +174,9 @@ def _attr(attributes, titles):
     return ""
 
 
-def _identity(obj, attributes=None):
+def _identity(obj, attributes=None, include_revision=False):
     attributes = _read_attributes(obj, instance=True) if attributes is None else attributes
-    return {
+    result = {
         "number": _attr(attributes, ("DB_PART_NO", "Part No", "PartNumber")),
         "name": _attr(attributes, ("DB_PART_NAME", "TC_NAME", "НАИМЕНОВАНИЕ", "Part Name")),
         "designation": _attr(attributes, ("ОБОЗНАЧЕНИЕ", "TC_DESIGNATION")),
@@ -185,18 +186,34 @@ def _identity(obj, attributes=None):
         "display": _text(_get(obj, "DisplayName")),
         "name_property": _text(_get(obj, "Name")),
     }
+    if include_revision:
+        result["revision"] = part_revision(obj)
+    return result
 
 
 def _part_path(part):
     return _text(_get(part, "FullPath"))
 
 
+def _string_attribute(obj, title):
+    value = _text(_call(obj, "GetStringAttribute", title))
+    if not value:
+        value = _text(_call(obj, "GetStringUserAttribute", title, -1))
+    return value
+
+
 def drawing_3d_designation(part):
     """Read the drawing's 3D designation through the official part API."""
-    value = _text(_call(part, "GetStringAttribute", DRAWING_3D_TITLE))
-    if not value:
-        value = _text(_call(part, "GetStringUserAttribute", DRAWING_3D_TITLE, -1))
-    return value
+    return _string_attribute(part, DRAWING_3D_TITLE)
+
+
+def part_revision(part):
+    """Read revision from the attributes exposed by the current NX part."""
+    for title in REVISION_TITLES:
+        value = _string_attribute(part, title)
+        if value:
+            return value
+    return ""
 
 
 def _same_path(a, b):
@@ -228,6 +245,16 @@ def _norm_designation(value):
             break
         text = updated
     return text
+
+
+def _norm_revision(value):
+    text = re.sub(r"\s+", "", _text(value)).strip()
+    if not text or text in ("—", "-"):
+        return ""
+    text = re.sub(r"^(?:rev|рев)[.\s_-]*", "", text, flags=re.IGNORECASE)
+    if text.isdigit():
+        return str(int(text))
+    return text.casefold()
 
 
 def _position_key(value):
@@ -417,7 +444,7 @@ def _matches_occurrence(candidate, occurrences):
     return False
 
 
-def _matches_identity(candidate, occurrences, primary=None):
+def _matches_identity(candidate, occurrences, primary=None, require_revision=False):
     """Match occurrence identity, optionally preferring document 3D designation."""
     if not primary or not primary.get("number"):
         return _matches_occurrence(candidate, occurrences)
@@ -429,6 +456,15 @@ def _matches_identity(candidate, occurrences, primary=None):
     # If both names are known, a different name is not a safe match.
     if primary_name and candidate_name and candidate_name != primary_name:
         return False
+    primary_revision = _norm_revision(primary.get("revision"))
+    candidate_revision = _norm_revision(candidate.get("revision"))
+    if primary_revision:
+        if candidate_revision and candidate_revision != primary_revision:
+            return False
+        # Before full load a missing revision is only provisional.  After
+        # loading it is required, so an unverified revision is not accepted.
+        if require_revision and not candidate_revision:
+            return False
     return True
 
 
@@ -726,6 +762,7 @@ def _verify_paths(paths, part, occurrences, session, loaded, diagnostics, limit=
     """Open native-token candidates and return all distinct valid records."""
     records, signatures = [], set()
     drawing_path = _part_path(part)
+    with_revision = bool(primary and primary.get("number"))
     for path in _rank_paths(paths, part, occurrences)[:limit]:
         if _same_path(path, drawing_path):
             continue
@@ -733,15 +770,15 @@ def _verify_paths(paths, part, occurrences, session, loaded, diagnostics, limit=
         if candidate is None:
             diagnostics.append("Не удалось открыть candidate: %s" % path)
             continue
-        identity = _identity(candidate)
+        identity = _identity(candidate, include_revision=with_revision)
         if not _matches_identity(identity, occurrences, primary):
             continue
         if _is_document(identity):
             continue
         if not _ensure_full_load(session, candidate, diagnostics):
             continue
-        identity = _identity(candidate)
-        if not _matches_identity(identity, occurrences, primary) or _is_document(identity):
+        identity = _identity(candidate, include_revision=with_revision)
+        if not _matches_identity(identity, occurrences, primary, require_revision=True) or _is_document(identity):
             continue
         index = build_callout_index(candidate, diagnostics)
         if not _is_assembly(candidate, identity, index) or not index.get("entries"):
@@ -782,9 +819,13 @@ def discover_assembly(part, log=None, config=None, selector=None):
     primary = None
     direct_designation = drawing_3d_designation(part)
     if direct_designation:
+        primary_revision = part_revision(part)
         primary = {"number": direct_designation,
-                   "name": drawing_identity.get("name") or ""}
+                   "name": drawing_identity.get("name") or "",
+                   "revision": primary_revision}
         diagnostics.append("ОБОЗНАЧЕНИЕ 3D документа: %s" % direct_designation)
+        if primary_revision:
+            diagnostics.append("НОМЕР ИЗМЕНЕНИЯ 3D документа: %s" % primary_revision)
     if drawing_identity.get("number") and all(
             _norm_designation(item.get("number")) != _norm_designation(drawing_identity.get("number"))
             for item in occurrences):
@@ -797,18 +838,19 @@ def discover_assembly(part, log=None, config=None, selector=None):
     related = _items(_call(part, "GetInterpartParents")) + _items(_call(part, "GetInterpartChildren"))
     loaded = related + loaded
     records = []
+    with_revision = bool(primary and primary.get("number"))
     for candidate in loaded:
         if _same_path(_part_path(candidate), _part_path(part)):
             continue
-        identity = _identity(candidate)
+        identity = _identity(candidate, include_revision=with_revision)
         if not _matches_identity(identity, occurrences, primary):
             continue
         if _is_document(identity):
             continue
         if not _ensure_full_load(session, candidate, diagnostics):
             continue
-        identity = _identity(candidate)
-        if not _matches_identity(identity, occurrences, primary) or _is_document(identity):
+        identity = _identity(candidate, include_revision=with_revision)
+        if not _matches_identity(identity, occurrences, primary, require_revision=True) or _is_document(identity):
             continue
         candidate_index = build_callout_index(candidate, diagnostics)
         if not _is_assembly(candidate, identity, candidate_index) or not candidate_index.get("entries"):

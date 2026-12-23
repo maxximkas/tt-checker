@@ -645,15 +645,28 @@ assert na._matches_occurrence({"number": base_designation, "name": "x"},
 
 class Drawing3D:
     def GetStringAttribute(self, title):
-        return base_designation if title == na.DRAWING_3D_TITLE else ""
+        if title == na.DRAWING_3D_TITLE:
+            return base_designation
+        if title in na.REVISION_TITLES:
+            return "000"
+        return ""
 
 assert na.drawing_3d_designation(Drawing3D()) == base_designation
+assert na.part_revision(Drawing3D()) == "000"
 primary = {"number": base_designation, "name": "x"}
 assert na._matches_identity({"number": base_designation + "СБ", "name": "x"}, [], primary)
 assert not na._matches_identity({"number": base_designation, "name": "y"}, [], primary)
 assert not na._matches_identity({"number": "ДРУГОЕ", "name": "x"}, [], primary)
 assert na._matches_identity({"number": base_designation, "name": ""}, [], primary)
-print("15c. designation normalization and 3D primary OK")
+assert na._norm_revision("000") == "0"
+assert na._norm_revision("001") == "1"
+assert na._norm_revision("Рев. 002") == "2"
+primary_revision = dict(primary, revision="000")
+assert na._matches_identity({"number": base_designation + "СБ", "name": "x", "revision": "000"}, [], primary_revision)
+assert not na._matches_identity({"number": base_designation, "name": "x", "revision": "001"}, [], primary_revision)
+assert na._matches_identity({"number": base_designation, "name": "x"}, [], primary_revision)
+assert not na._matches_identity({"number": base_designation, "name": "x"}, [], primary_revision, require_revision=True)
+print("15c. designation, 3D primary and revision OK")
 
 # Several loaded assemblies require an explicit choice; one is automatic.
 other_root = AttrObject(children=[attr_component("1", "OTHER-1", "Other", 30)], tag=31)
