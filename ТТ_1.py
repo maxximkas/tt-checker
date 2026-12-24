@@ -149,9 +149,9 @@ HEADING_RE = re.compile(r"^\s*(?:\d+\s*[.)]?\s*)?"
                         r"требования\s+к\s+[а-яё\s]*|примечани[а-яё]*)\s*:?\s*$",
                         re.IGNORECASE)
 PLACE = re.compile(r"[\u0425XxYyTtNn#]{2,}\d*")      # XXX, YYY, TTT, NNN
-# tt_symbol uses forms such as "1 * Требование".  The optional asterisk is
-# a numbering delimiter and is not included in the requirement text.
-NUM_DELIM = r"(?:[.)]\s*|\s+|\*)\s*(?:\*\s*)?"
+# Footnote markers (*, **, ***, ...) may follow the item number or occur
+# anywhere in the requirement.  They are delimiters here, not part of the text.
+NUM_DELIM = r"(?:[.)]\s*|\s+|\*+)\s*(?:\*+\s*)*"
 NUM_START = re.compile(r"^\s*(\d{1,3})" + NUM_DELIM +
                        r"(?=[\u0430-\u044f\u0451\u0410-\u042f\u0401A-Z\u00ab\"])")
 NUM_MERE = re.compile(r"^\s*(\d{1,3})\b")     # тот же номер, но не похоже на начало

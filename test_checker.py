@@ -287,9 +287,12 @@ assert CT.T1["cut_not_tt"](conditional_positions) == (conditional_positions, [])
 for text, expected_items, expected_nums in [
         ("1 A\n2 B\n4 D\n5 E", ["A", "B", "D", "E"], [1, 2, 4, 5]),
         ("1 * A\n2 * B", ["A", "B"], [1, 2]),
-        ("1 *Размер для справок.\n2 A", ["Размер для справок.", "A"], [1, 2]),
-        ("1 Размер для справок.\n2 A", ["Размер для справок.", "A"], [1, 2]),
-        ("1*Размер для справок.\n2 A", ["Размер для справок.", "A"], [1, 2]),
+        ("1 *Размеры для справок.\n2 A", ["Размеры для справок.", "A"], [1, 2]),
+        ("1 **Размеры для справок.\n2 A", ["Размеры для справок.", "A"], [1, 2]),
+        ("1 ***Размеры для справок.\n2 A", ["Размеры для справок.", "A"], [1, 2]),
+        ("1 Размеры для справок.\n2 A", ["Размеры для справок.", "A"], [1, 2]),
+        ("1*Размеры для справок.\n2 A", ["Размеры для справок.", "A"], [1, 2]),
+        ("1 Размеры для справок**.\n2 A", ["Размеры для справок**.", "A"], [1, 2]),
         ("1 A\n3 B\n4 C", ["A", "B", "C"], [1, 3, 4]),
         ("1 A\n2 B\n2 C\n3 D", ["A", "B", "C", "D"], [1, 2, 2, 3]),
         ("1 Кабель должен выдержать вибрацию\n30 Гц при амплитуде 19,6 м/с2.\n2 После проверки выполнить осмотр.",
@@ -825,12 +828,18 @@ print("15f. full load and annotation owner OK")
 # 16. tt_symbol UDO text is read without a side file and feeds the same parser.
 with io.open(os.path.join(ROOT, "tt_base.json"), encoding="utf-8") as stream:
     saved_base = json.load(stream)
-assert not any("справк" in item.get("text", "").casefold()
-               for item in saved_base["items"])
+size_items = [item for item in saved_base["items"] if "справ" in item.get("text", "").casefold()]
+assert len(size_items) == 1 and size_items[0]["id"] == 29
+assert size_items[0]["text"] == "Размеры для справок."
 assert next(item for item in saved_base["items"] if item["id"] == 20)["group"] == "6"
 gost_rank = {group: i for i, group in enumerate(CT.GOST_GROUP_ORDER)}
 base_ranks = [gost_rank[item["group"]] for item in saved_base["items"]]
 assert base_ranks == sorted(base_ranks), base_ranks
+for text in ("Размеры для справок.", "*Размеры для справок.",
+             "**Размеры для справок.", "Размеры для справок**",
+             "Размеры **для** справок."):
+    matched, score, _raw, _how = CT.T1["best_match"](text, size_items)
+    assert matched["id"] == 29 and score >= 0.99, (text, matched, score)
 symbol_module = CT._load_tt_symbols()
 class FakeSymbol:
     def __init__(self, tag, text, class_name="tt_symbol"):
