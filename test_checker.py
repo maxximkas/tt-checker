@@ -284,6 +284,7 @@ conditional_positions = "Позиционные обозначения пока�
 assert CT.T1["cut_not_tt"](conditional_positions) == (conditional_positions, [])
 for text, expected_items, expected_nums in [
         ("1 A\n2 B\n4 D\n5 E", ["A", "B", "D", "E"], [1, 2, 4, 5]),
+        ("1 * A\n2 * B", ["A", "B"], [1, 2]),
         ("1 A\n3 B\n4 C", ["A", "B", "C"], [1, 3, 4]),
         ("1 A\n2 B\n2 C\n3 D", ["A", "B", "C", "D"], [1, 2, 2, 3]),
         ("1 Кабель должен выдержать вибрацию\n30 Гц при амплитуде 19,6 м/с2.\n2 После проверки выполнить осмотр.",
@@ -815,6 +816,79 @@ try:
 finally:
     CT.T1, CT.TT = old_t1, old_tt
 print("15f. full load and annotation owner OK")
+
+# 16. tt_symbol UDO text is read without a side file and feeds the same parser.
+symbol_module = CT._load_tt_symbols()
+class FakeSymbol:
+    def __init__(self, tag, text, class_name="tt_symbol"):
+        self.Tag = tag
+        self.ClassName = class_name
+        self.text = text
+    def GetStrings(self):
+        return [self.text]
+
+fake_part = OwnerPart("C:/mock/symbol_drawing.prt")
+fake_symbols = [FakeSymbol(1, "1 * A\n\n2 B <%TTSPS09> 2 мм"),
+                FakeSymbol(2, "посторонний объект", "other_class"),
+                FakeSymbol(1, "duplicate")]
+blocks = symbol_module.blocks_from_udos(fake_symbols, fake_part)
+assert len(blocks) == 1, blocks
+assert "±" in blocks[0].GetText()[0] and "<%TTSPS09>" not in blocks[0].GetText()[0]
+assert blocks[0].OwningPart is fake_part
+assert symbol_module.is_tt_symbol(fake_symbols[0])
+assert not symbol_module.is_tt_symbol(fake_symbols[1])
+
+old_uf_udos = symbol_module._uf_udos
+old_class_udos = symbol_module._class_manager_udos
+try:
+    symbol_module._uf_udos = lambda part: [fake_symbols[0]]
+    def denied_class_query(part, session):
+        raise RuntimeError("permission denied")
+    symbol_module._class_manager_udos = denied_class_query
+    read_blocks, read_source, read_diagnostics = symbol_module.read_tt_symbols(
+        fake_part, session=object())
+    assert len(read_blocks) == 1 and read_source == "UF", (read_source, read_diagnostics)
+    assert not read_diagnostics, read_diagnostics
+finally:
+    symbol_module._uf_udos = old_uf_udos
+    symbol_module._class_manager_udos = old_class_udos
+
+# Source selection: auto uses tt_symbol when nothing is selected; marked uses
+# the explicit marker; selected notes and selected UDOs keep priority.
+old_load = CT.load_libraries
+old_find_marked = CT.find_marked
+old_find_symbols = CT.find_tt_symbols
+old_note_like = CT._note_like
+old_is_symbol = CT._is_tt_symbol_object
+fake_note = NoteForTest(["1 A"])
+fake_t1 = {"ui_selection": lambda: ([], "empty"), "order_blocks": lambda values: values}
+try:
+    CT.load_libraries = lambda: (fake_t1, {})
+    CT._note_like = lambda obj: isinstance(obj, NoteForTest)
+    CT._is_tt_symbol_object = lambda obj: isinstance(obj, FakeSymbol)
+    CT.find_marked = lambda part, marker: ([fake_note], "marked")
+    CT.find_tt_symbols = lambda part, objects=None: (
+        [symbol_module.TextBlock("1 A", fake_part)], "fake", [])
+    found, source, _diagnostics = CT.find_annotations(fake_part, mode="auto")
+    assert source.startswith("tt_symbol"), source
+    fake_t1["ui_selection"] = lambda: ([fake_note], "selected")
+    found, source, _diagnostics = CT.find_annotations(fake_part, mode="auto")
+    assert found == [fake_note] and source.startswith("выделенные"), source
+    fake_t1["ui_selection"] = lambda: ([], "empty")
+    found, source, _diagnostics = CT.find_annotations(fake_part, mode="marked")
+    assert found == [fake_note] and "маркером" in source, source
+    found, source, _diagnostics = CT.find_annotations(fake_part, marker="", mode="marked")
+    assert source.startswith("tt_symbol"), source
+    fake_t1["ui_selection"] = lambda: ([fake_symbols[0]], "selected UDO")
+    found, source, _diagnostics = CT.find_annotations(fake_part, mode="selected")
+    assert source.startswith("выбранные tt_symbol"), source
+finally:
+    CT.load_libraries = old_load
+    CT.find_marked = old_find_marked
+    CT.find_tt_symbols = old_find_symbols
+    CT._note_like = old_note_like
+    CT._is_tt_symbol_object = old_is_symbol
+print("16. tt_symbol extraction and source selection OK")
 
 print("ВСЕ ТЕСТЫ ПРОВЕРКИ ТТ OK")
 shutil.rmtree(TEST_TMP, ignore_errors=True)

@@ -33,6 +33,7 @@ from pathlib import Path
 
 nx_fields = None
 nx_assembly = None
+tt_symbols = None
 
 
 def _initial_project_dir():
@@ -77,6 +78,21 @@ def _load_nx_assembly():
     sys.modules["check_tt_nx_assembly"] = module
     spec.loader.exec_module(module)
     nx_assembly = module
+    return module
+
+
+def _load_tt_symbols():
+    """Load the read-only tt_symbol adapter from this project directory."""
+    global tt_symbols
+    if tt_symbols is not None:
+        return tt_symbols
+    import importlib.util
+    path = os.path.join(PROJECT_DIR, "tt_symbols.py")
+    spec = importlib.util.spec_from_file_location("check_tt_symbols", path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["check_tt_symbols"] = module
+    spec.loader.exec_module(module)
+    tt_symbols = module
     return module
 
 
@@ -462,15 +478,38 @@ def find_marked(part, marker):
     return found, how
 
 
-def find_annotations(part, marker="teh_treb", mode="auto"):
-    """(аннотации, как найдены, диагностика).
+def _is_tt_symbol_object(obj):
+    try:
+        return _load_tt_symbols().is_tt_symbol(obj)
+    except Exception:
+        return False
 
-    auto: сначала выделение, затем существующие с маркером. selected — только
-    выделение; marked — только известное имя/атрибут. Колонки читаются справа
-    налево, как в основном проекте.
+
+def find_tt_symbols(part, objects=None):
+    """Read all tt_symbol blocks, or only explicitly selected UDO objects."""
+    try:
+        module = _load_tt_symbols()
+        if objects is None:
+            return module.read_tt_symbols(part)
+        diagnostics = []
+        blocks = module.blocks_from_udos(objects, part, diagnostics)
+        return blocks, "выбранные UDO", diagnostics
+    except Exception as exc:
+        return [], "tt_symbol", ["Ошибка чтения tt_symbol: %r" % (exc,)]
+
+
+def find_annotations(part, marker="teh_treb", mode="auto"):
+    """Return note-like blocks, their source, and diagnostics.
+
+    ``auto`` keeps selected annotations first, then checks all ``tt_symbol``
+    UDOs, and only then uses the old marked-annotation fallback.  ``selected``
+    is intentionally selected-only.  ``marked`` uses an explicitly supplied
+    marker; an empty marker in that mode means ``tt_symbol``.
     """
     t1, _tt = load_libraries()
     diagnostics = []
+    marker = str(marker or "").strip()
+    mode = mode or "auto"
     if mode in ("auto", "selected"):
         try:
             selected, how = t1["ui_selection"]()
@@ -481,15 +520,44 @@ def find_annotations(part, marker="teh_treb", mode="auto"):
         if selected_notes:
             return t1["order_blocks"](selected_notes), \
                 "выделенные аннотации (%s)" % how, diagnostics
+        selected_symbols = [n for n in (selected or []) if _is_tt_symbol_object(n)]
+        if selected_symbols:
+            blocks, symbol_how, symbol_diagnostics = find_tt_symbols(part, selected_symbols)
+            diagnostics.extend(symbol_diagnostics)
+            if blocks:
+                return blocks, "выбранные tt_symbol (%d блоков)" % len(blocks), diagnostics
         if mode == "selected":
-            return [], "выделенных аннотаций нет (%s)" % how, diagnostics
-    if mode in ("auto", "marked"):
+            return [], "выделенных аннотаций или tt_symbol нет (%s)" % how, diagnostics
+
+    if mode == "marked":
+        if not marker:
+            blocks, how, symbol_diagnostics = find_tt_symbols(part)
+            diagnostics.extend(symbol_diagnostics)
+            if blocks:
+                return blocks, "tt_symbol (%d блоков; %s)" % (len(blocks), how), diagnostics
+            return [], "маркер не указан и tt_symbol не найдены", diagnostics
         marked, how = find_marked(part, marker)
         diagnostics.append("существующие с маркером '%s': %s; %s" % (marker, len(marked), how))
         if marked:
             return t1["order_blocks"](marked), \
                 "существующие аннотации с маркером '%s'" % marker, diagnostics
-    return [], "ни выделения, ни аннотаций с маркером '%s' не найдено" % marker, diagnostics
+        return [], "аннотаций с маркером '%s' не найдено" % marker, diagnostics
+
+    # In auto mode an empty selection means tt_symbol first, as requested.
+    blocks, how, symbol_diagnostics = find_tt_symbols(part)
+    diagnostics.extend(symbol_diagnostics)
+    if blocks:
+        return blocks, "tt_symbol (%d блоков; %s)" % (len(blocks), how), diagnostics
+
+    # Backwards-compatible fallback for drawings without tt_symbol UDOs.
+    if marker:
+        marked, marked_how = find_marked(part, marker)
+        diagnostics.append("существующие с маркером '%s': %s; %s" %
+                           (marker, len(marked), marked_how))
+        if marked:
+            return t1["order_blocks"](marked), \
+                "существующие аннотации с маркером '%s'" % marker, diagnostics
+    return [], "ни выделения, ни tt_symbol, ни аннотаций с маркером '%s' не найдено" % marker, diagnostics
 
 
 # --------------------------------------------------------------- разбор ------
@@ -1175,7 +1243,7 @@ def prepare_check(part, marker=None, use_ai=None, use_windows=None,
         report["part"] = _part_name(part)
         state["part"] = part
     if not notes:
-        state["error"] = "Не найдены аннотации для проверки. Выделите примечание в NX или задайте существующий маркер (по умолчанию teh_treb)."
+        state["error"] = "Не найдены аннотации, tt_symbol или объекты с маркером для проверки. В auto при пустом выборе ищутся tt_symbol; в marked укажите маркер."
         report["error"] = state["error"]
         report["summary"] = {"items": 0, "matched": 0, "unmatched": 0,
                              "order_errors": 0, "spelling_items": 0, "ai_suggestions": 0}
@@ -1393,14 +1461,14 @@ def show_ui(part):
         root.geometry("760x430")
         frame = ttk.Frame(root, padding=14)
         frame.pack(fill="both", expand=True)
-        ttk.Label(frame, text="Проверка выбранных или существующих аннотаций ТТ",
+        ttk.Label(frame, text="Проверка аннотаций ТТ и tt_symbol",
                   font=("Arial", 13, "bold")).pack(anchor="w")
         ttk.Label(frame, text="Чертёж не изменяется. Отчёт создаётся в папке reports и открывается в браузере.",
                   wraplength=700, justify="left").pack(anchor="w", pady=(8, 14))
-        ttk.Label(frame, text="Маркер имени/атрибута:").pack(anchor="w")
+        ttk.Label(frame, text="Маркер аннотаций (marked; пусто — tt_symbol):").pack(anchor="w")
         marker_var = tk.StringVar(value=CONFIG.get("marker", tt["ATTR_NAME"]))
         ttk.Entry(frame, textvariable=marker_var, width=32).pack(anchor="w", pady=4)
-        ttk.Label(frame, text="Источник аннотаций:").pack(anchor="w", pady=(8, 0))
+        ttk.Label(frame, text="Источник (auto: выделение → tt_symbol → метка):").pack(anchor="w", pady=(8, 0))
         mode_var = tk.StringVar(value=CONFIG.get("mode", "auto"))
         mode_box = ttk.Combobox(frame, textvariable=mode_var, state="readonly",
                                 values=("auto", "selected", "marked"), width=30)
@@ -1409,7 +1477,7 @@ def show_ui(part):
         win_var = tk.BooleanVar(value=bool(CONFIG.get("use_windows_spell", False)))
         ttk.Checkbutton(frame, text="Орфография локальной моделью (Ollama)", variable=ai_var).pack(anchor="w")
         ttk.Checkbutton(frame, text="Дополнительно проверять орфографию Windows", variable=win_var).pack(anchor="w")
-        status = tk.StringVar(value="Выделите аннотацию в NX перед запуском журнала, либо оставьте маркер teh_treb.")
+        status = tk.StringVar(value="Пустой выбор в auto: будут проверены tt_symbol. Для метки выберите режим marked.")
         ttk.Label(frame, textvariable=status, wraplength=700, justify="left").pack(anchor="w", pady=14)
         buttons = ttk.Frame(frame)
         buttons.pack(fill="x")

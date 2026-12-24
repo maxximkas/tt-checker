@@ -149,12 +149,16 @@ HEADING_RE = re.compile(r"^\s*(?:\d+\s*[.)]?\s*)?"
                         r"требования\s+к\s+[а-яё\s]*|примечани[а-яё]*)\s*:?\s*$",
                         re.IGNORECASE)
 PLACE = re.compile(r"[\u0425XxYyTtNn#]{2,}\d*")      # XXX, YYY, TTT, NNN
-NUM_START = re.compile(r"^\s*(\d{1,3})(?:[.)]\s*|\s+)(?=[\u0430-\u044f\u0451\u0410-\u042f\u0401A-Z\u00ab\"])")
+# tt_symbol uses forms such as "1 * Требование".  The optional asterisk is
+# a numbering delimiter and is not included in the requirement text.
+NUM_DELIM = r"(?:[.)]\s*|\s+|\*)\s*(?:\*\s*)?"
+NUM_START = re.compile(r"^\s*(\d{1,3})" + NUM_DELIM +
+                       r"(?=[\u0430-\u044f\u0451\u0410-\u042f\u0401A-Z\u00ab\"])")
 NUM_MERE = re.compile(r"^\s*(\d{1,3})\b")     # тот же номер, но не похоже на начало
 # тот же номер, но в середине склеенной строки: после номера обязана быть буква,
 # иначе «50 ± 5 мм» и «1.1 по чертежу» сойдут за начало пункта. Пробел после
 # номера не обязателен: на листах встречается «1.Первый пункт»
-NUM_FLAT = re.compile(r"(?:(?<=\s)|(?<=^))(\d{1,3})(?:[.)]\s*|\s+)"
+NUM_FLAT = re.compile(r"(?:(?<=\s)|(?<=^))(\d{1,3})" + NUM_DELIM +
                       r"(?=[\u0430-\u044f\u0451\u0410-\u042f\u0401A-Z\u00ab\"])")
 WORD_RE = re.compile(r"[а-яёА-ЯЁ]{%d,}" % SPELL_MIN)
 
