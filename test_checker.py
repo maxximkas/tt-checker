@@ -181,6 +181,8 @@ fake_t1 = {
 original_load = CT.load_libraries
 CT.load_libraries = lambda: (fake_t1, {})
 notes_ai, groups_ai, ai_info = CT.ask_ai(rows, BASE, (set(), set(), 0), {"hun": None})
+notes_ai_set, _groups_set, _info_set = CT.ask_ai(rows, BASE, set(), {"hun": None})
+assert any("выдржать" in x for x in notes_ai_set[1]), notes_ai_set
 CT.load_libraries = original_load
 assert any("выдржать" in x for x in notes_ai[1]), notes_ai
 assert any("перепутано" in x for x in notes_ai[1]), notes_ai
@@ -818,6 +820,9 @@ finally:
 print("15f. full load and annotation owner OK")
 
 # 16. tt_symbol UDO text is read without a side file and feeds the same parser.
+with io.open(os.path.join(ROOT, "tt_base.json"), encoding="utf-8") as stream:
+    saved_base = json.load(stream)
+assert any(item.get("text") == "*Размер для справок." for item in saved_base["items"])
 symbol_module = CT._load_tt_symbols()
 class FakeSymbol:
     def __init__(self, tag, text, class_name="tt_symbol"):

@@ -958,6 +958,7 @@ def ask_ai(rows, base, words, eng, t1=None):
                  "engine": res.get("engine") or info.get("engine", ""),
                  "secs": res.get("secs"), "error": res.get("error", "")})
     texts = dict((i + 1, r["text"]) for i, r in enumerate(rows))
+    known_words = words[0] if isinstance(words, tuple) else words
     groups = {}
 
     def usable(x):
@@ -980,7 +981,7 @@ def ask_ai(rows, base, words, eng, t1=None):
         n, word, fix = got
         # Для опечаток словарь может снять вопрос; для swaps это не аргумент:
         # там слово настоящее, но подменено по смыслу.
-        if word.lower() in words[0] or t1["hun_known"](eng.get("hun"), word):
+        if word.lower() in known_words or t1["hun_known"](eng.get("hun"), word):
             continue
         empty[n].append("ИИ: «%s» — может быть «%s» (в словаре нет)" % (word, fix))
         info["typos"] += 1

@@ -211,6 +211,13 @@
    "rec": false,
    "default": false,
    "text": "Позиционные обозначения показаны условно."
+  },
+  {
+   "id": 31,
+   "group": "X",
+   "rec": false,
+   "default": false,
+   "text": "*Размер для справок."
   }
  ]
 }
