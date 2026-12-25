@@ -892,13 +892,13 @@ def build_map(notes, t1=None, tt=None, part=None, value_only_wid_callout=False):
     return result
 
 
-def _copy_button(name):
-    """A small, escaped copy control for a resolved part/position name."""
+def _menu_button(name):
+    """A compact context-menu trigger for a resolved part/position name."""
     if not name:
         return ""
-    return (' <button type="button" class="copy-name" data-copy="%s" '
-            'title="Скопировать имя детали" aria-label="Скопировать имя детали">'
-            'копировать</button>') % html.escape(str(name), quote=True)
+    return (' <button type="button" class="position-menu-trigger" data-copy="%s" '
+            'title="Действия с именем детали" aria-label="Действия с именем детали" '
+            'aria-haspopup="menu" aria-expanded="false">⋮</button>') % html.escape(str(name), quote=True)
 
 
 def _link(raw, info):
@@ -924,7 +924,7 @@ def _link(raw, info):
                 css_class,
                 html.escape(title, quote=True),
                 html.escape(str(value), quote=True))
-    return link + _copy_button(name)
+    return link + _menu_button(name)
 
 
 def _plain_position(value, info):
@@ -940,7 +940,7 @@ def _plain_position(value, info):
         css_class,
         html.escape(str(title), quote=True),
         html.escape(str(value), quote=True))
-    return position + _copy_button("" if ambiguity else name)
+    return position + _menu_button("" if ambiguity else name)
 
 
 def _position_key(value):

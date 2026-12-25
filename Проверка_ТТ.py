@@ -1064,8 +1064,11 @@ def _render_html_body(report):
            ".legend-item{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}",
            ".legend-swatch{display:inline-block;width:12px;height:12px;border-radius:2px}",
            ".legend-blue{background:#0645ad}.legend-red{background:#a61b1b}.legend-amber{background:#8a5a00}.legend-green{background:#19703a}",
-           ".copy-name{margin-left:4px;padding:1px 5px;border:1px solid #b8c7d9;border-radius:3px;background:#eef4fb;color:#0645ad;font:11px Arial,sans-serif;cursor:pointer;vertical-align:middle}",
-           ".copy-name:hover{background:#dceafa}",
+           ".position-menu-trigger{margin-left:4px;padding:1px 5px;border:1px solid #b8c7d9;border-radius:3px;background:#eef4fb;color:#0645ad;font:11px Arial,sans-serif;cursor:pointer;vertical-align:middle}",
+           ".position-menu-trigger:hover{background:#dceafa}",
+           ".position-context-menu{position:fixed;z-index:10000;display:none;min-width:190px;padding:4px;background:#fff;border:1px solid #b8c7d9;border-radius:5px;box-shadow:0 4px 14px rgba(0,0,0,.18)}",
+           ".position-context-menu button{display:block;width:100%;padding:6px 8px;border:0;background:#fff;color:#20242a;text-align:left;cursor:pointer;font:13px Arial,sans-serif}",
+           ".position-context-menu button:hover,.position-context-menu button:focus{background:#eef4fb}",
            "</style></head><body><main>",
            "<div class=\"legend\" aria-label=\"Легенда цветов\">"
            "<div class=\"legend-row\"><b>Позиции:</b>"
@@ -1169,6 +1172,14 @@ def _render_html_body(report):
     out.append("</main>")
     out.append(r'''<script>
 (function () {
+  var menu = document.createElement("div");
+  menu.className = "position-context-menu";
+  menu.setAttribute("role", "menu");
+  menu.innerHTML = '<button type="button" role="menuitem" data-action="copy">Скопировать имя</button>' +
+                   '<button type="button" role="menuitem" data-action="google">Поиск в Google</button>';
+  document.body.appendChild(menu);
+  var activeTrigger = null;
+
   function fallbackCopy(text) {
     var area = document.createElement("textarea");
     area.value = text;
@@ -1182,23 +1193,14 @@ def _render_html_body(report):
     document.body.removeChild(area);
     return ok;
   }
-  function result(button, ok) {
-    var label = button.getAttribute("data-label") || button.textContent;
-    button.setAttribute("data-label", label);
-    button.textContent = ok ? "скопировано" : "ошибка";
-    setTimeout(function () { button.textContent = label; }, 1600);
+  function result(trigger, ok) {
+    var label = trigger.getAttribute("data-label") || "⋮";
+    trigger.setAttribute("data-label", label);
+    trigger.textContent = ok ? "✓" : "!";
+    setTimeout(function () { trigger.textContent = label; }, 1200);
   }
-  document.addEventListener("click", function (event) {
-    var button = event.target;
-    while (button && button !== document &&
-           (!button.classList || !button.classList.contains("copy-name"))) {
-      button = button.parentNode;
-    }
-    if (!button || button === document || !button.classList ||
-        !button.classList.contains("copy-name")) return;
-    var text = button.getAttribute("data-copy") || "";
-    if (!text) return;
-    function done(ok) { result(button, ok); }
+  function copyText(text, trigger) {
+    function done(ok) { result(trigger, ok); }
     if (navigator.clipboard && navigator.clipboard.writeText) {
       try {
         navigator.clipboard.writeText(text).then(function () { done(true); },
@@ -1207,7 +1209,84 @@ def _render_html_body(report):
     } else {
       done(fallbackCopy(text));
     }
+  }
+  function closeMenu() {
+    menu.style.display = "none";
+    if (activeTrigger) activeTrigger.setAttribute("aria-expanded", "false");
+    activeTrigger = null;
+  }
+  function openMenu(trigger, x, y) {
+    if (activeTrigger && activeTrigger !== trigger) closeMenu();
+    activeTrigger = trigger;
+    menu.style.display = "block";
+    var rect = trigger.getBoundingClientRect();
+    var left = typeof x === "number" ? x : rect.left;
+    var top = typeof y === "number" ? y : rect.bottom + 4;
+    left = Math.max(8, Math.min(left, window.innerWidth - menu.offsetWidth - 8));
+    top = Math.max(8, Math.min(top, window.innerHeight - menu.offsetHeight - 8));
+    menu.style.left = left + "px";
+    menu.style.top = top + "px";
+    trigger.setAttribute("aria-expanded", "true");
+    var first = menu.querySelector("button");
+    if (first) first.focus();
+  }
+  function triggerFor(target) {
+    if (target.classList && target.classList.contains("position-menu-trigger")) return target;
+    var next = target.nextElementSibling;
+    return next && next.classList.contains("position-menu-trigger") ? next : null;
+  }
+  document.addEventListener("click", function (event) {
+    var trigger = event.target.closest ? event.target.closest(".position-menu-trigger") : null;
+    if (trigger) {
+      event.preventDefault();
+      event.stopPropagation();
+      openMenu(trigger);
+      return;
+    }
+    var position = event.target.closest ? event.target.closest(".nx-position-plain, .nx-ref") : null;
+    if (position) {
+      var associated = triggerFor(position);
+      if (associated) {
+        event.preventDefault();
+        openMenu(associated);
+        return;
+      }
+    }
+    if (activeTrigger && !menu.contains(event.target)) closeMenu();
   });
+  document.addEventListener("contextmenu", function (event) {
+    var target = event.target.closest ? event.target.closest(
+      ".position-menu-trigger, .nx-position-plain, .nx-ref") : null;
+    var trigger = target ? triggerFor(target) : null;
+    if (!trigger) return;
+    event.preventDefault();
+    openMenu(trigger, event.clientX, event.clientY);
+  });
+  menu.addEventListener("click", function (event) {
+    var item = event.target.closest ? event.target.closest("button[data-action]") : null;
+    if (!item || !activeTrigger) return;
+    var trigger = activeTrigger;
+    var text = trigger.getAttribute("data-copy") || "";
+    var action = item.getAttribute("data-action");
+    if (action === "copy") {
+      closeMenu();
+      copyText(text, trigger);
+    }
+    if (action === "google") {
+      closeMenu();
+      window.open("https://www.google.com/search?q=" + encodeURIComponent(text),
+                  "_blank", "noopener,noreferrer");
+    }
+  });
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape" && activeTrigger) {
+      var trigger = activeTrigger;
+      closeMenu();
+      trigger.focus();
+    }
+  });
+  window.addEventListener("resize", closeMenu);
+  window.addEventListener("scroll", closeMenu, true);
 })();
 </script>''')
     out.append("</body></html>")
