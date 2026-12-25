@@ -840,6 +840,11 @@ print("15f. full load and annotation owner OK")
 # 16. tt_symbol UDO text is read without a side file and feeds the same parser.
 with io.open(os.path.join(ROOT, "tt_base.json"), encoding="utf-8") as stream:
     saved_base = json.load(stream)
+expected_groups = [str(i) for i in range(1, 15)] + ["X"]
+assert list(saved_base["groups"].keys()) == expected_groups
+assert all(saved_base["groups"][group] for group in expected_groups)
+assert saved_base["empty_groups"] == ["1", "5", "8", "10", "11", "12", "14"]
+assert CT.GOST_GROUP_ORDER[0] == "1" and CT.TT["GROUP_ORDER"][0] == "1"
 size_items = [item for item in saved_base["items"] if "справ" in item.get("text", "").casefold()]
 assert len(size_items) == 1 and size_items[0]["id"] == 29
 assert size_items[0]["text"] == "Размеры для справок."
