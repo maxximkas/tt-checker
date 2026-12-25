@@ -1059,7 +1059,24 @@ def _render_html_body(report):
            ".nx-ref-unknown{color:#8a5a00}",
            ".nx-position-plain{color:#a61b1b;cursor:help;text-decoration:none}",
            ".nx-position-unknown{color:#8a5a00;cursor:help;text-decoration:none}",
-           "</style></head><body><main>", "<h1>Проверка технических требований</h1>",
+           ".legend{margin:0 0 14px;padding:8px 10px;border:1px solid #d9dee7;border-radius:6px;background:#fff;color:#586172;font-size:12px}",
+           ".legend-row{display:flex;flex-wrap:wrap;align-items:center;gap:5px 14px}.legend-row+.legend-row{margin-top:5px}",
+           ".legend-item{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}",
+           ".legend-swatch{display:inline-block;width:12px;height:12px;border-radius:2px}",
+           ".legend-blue{background:#0645ad}.legend-red{background:#a61b1b}.legend-amber{background:#8a5a00}.legend-green{background:#19703a}",
+           ".copy-name{margin-left:4px;padding:1px 5px;border:1px solid #b8c7d9;border-radius:3px;background:#eef4fb;color:#0645ad;font:11px Arial,sans-serif;cursor:pointer;vertical-align:middle}",
+           ".copy-name:hover{background:#dceafa}",
+           "</style></head><body><main>",
+           "<div class=\"legend\" aria-label=\"Легенда цветов\">"
+           "<div class=\"legend-row\"><b>Позиции:</b>"
+           "<span class=\"legend-item\"><span class=\"legend-swatch legend-blue\"></span>NX-поле с именем</span>"
+           "<span class=\"legend-item\"><span class=\"legend-swatch legend-red\"></span>поз. с именем</span>"
+           "<span class=\"legend-item\"><span class=\"legend-swatch legend-amber\"></span>имя не определено</span></div>"
+           "<div class=\"legend-row\"><b>Статус:</b>"
+           "<span class=\"legend-item\"><span class=\"legend-swatch legend-green\"></span>OK</span>"
+           "<span class=\"legend-item\"><span class=\"legend-swatch legend-amber\"></span>Проверьте</span>"
+           "<span class=\"legend-item\"><span class=\"legend-swatch legend-red\"></span>Ошибки</span></div></div>",
+           "<h1>Проверка технических требований</h1>",
            "<div class=\"meta\">%s<br>Чертёж: %s<br>Источник: %s<br>Маркер: %s</div>"
            % (_br(report.get("created", "")), _br(report.get("part", "")),
               _br(report.get("source", "")), _br(report.get("marker", ""))),
@@ -1149,7 +1166,51 @@ def _render_html_body(report):
         diagnostics.append("Убрано служебных строк: " + repr(report["dropped"]))
     out.append("<details><summary>Подробности</summary>%s</details>" % _ul(diagnostics))
     out.append("<p class=\"small\">Отчёт только читает чертёж. Текст аннотаций и порядок блоков не изменялись.</p>")
-    out.append("</main></body></html>")
+    out.append("</main>")
+    out.append(r'''<script>
+(function () {
+  function fallbackCopy(text) {
+    var area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    var ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) {}
+    document.body.removeChild(area);
+    return ok;
+  }
+  function result(button, ok) {
+    var label = button.getAttribute("data-label") || button.textContent;
+    button.setAttribute("data-label", label);
+    button.textContent = ok ? "скопировано" : "ошибка";
+    setTimeout(function () { button.textContent = label; }, 1600);
+  }
+  document.addEventListener("click", function (event) {
+    var button = event.target;
+    while (button && button !== document &&
+           (!button.classList || !button.classList.contains("copy-name"))) {
+      button = button.parentNode;
+    }
+    if (!button || button === document || !button.classList ||
+        !button.classList.contains("copy-name")) return;
+    var text = button.getAttribute("data-copy") || "";
+    if (!text) return;
+    function done(ok) { result(button, ok); }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        navigator.clipboard.writeText(text).then(function () { done(true); },
+                                                function () { done(fallbackCopy(text)); });
+      } catch (e) { done(fallbackCopy(text)); }
+    } else {
+      done(fallbackCopy(text));
+    }
+  });
+})();
+</script>''')
+    out.append("</body></html>")
     return "\n".join(out)
 
 

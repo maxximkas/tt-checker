@@ -107,6 +107,7 @@ report["nx_fields"] = {raw_field: {"value": "40", "name": "Тестовая де
                                       "reference": "ID1", "href": "#"}}
 page = CT.render_html(report)
 assert ">40</a>" in page
+assert 'class="copy-name"' in page and 'data-copy="Тестовая деталь"' in page
 assert 'title="Тестовая деталь | ID1"' in page
 assert "WRef" not in page
 assert "&lt;script&gt;" in page
@@ -127,6 +128,8 @@ print("6. HTML и запись отчёта OK")
 report["ai"]["error"] = '<img src=x onerror="alert(1)">'
 page = CT.render_html(report)
 assert "&lt;img" in page and '<img src=x' not in page
+assert "Легенда цветов" in page and "legend-swatch legend-blue" in page
+assert "navigator.clipboard" in page and "execCommand" in page
 print("6b. экранирование ошибки модели OK")
 
 # Fallback каталога журнала: __file__ отсутствует, NX отдаёт ExecutingJournal.
@@ -575,12 +578,19 @@ assert ">1</span>" in page and ">4</span>" in page and "30 Гц" in page
 assert 'class="nx-position-plain"' in page and '<a ' not in page
 assert "&lt;script&gt;" in page and "<script>" not in page
 assert "Plug" in page and "Socket" in page
+assert page.count('class="copy-name"') == 2
+assert 'data-copy="PLUG-1 — Plug"' in page and 'data-copy="SOCKET-4 — Socket"' in page
+escaped_copy = nx._plain_position("1", {"name": 'Деталь "A" <script>', "reference": ""})
+assert 'data-copy="Деталь &quot;A&quot; &lt;script&gt;"' in escaped_copy
+assert "<script>" not in escaped_copy
 ambiguous_page = nx.render_text("поз. 5", {}, index)
 assert 'class="nx-position-unknown"' in ambiguous_page
 assert "Несколько деталей" in ambiguous_page and '<a ' not in ambiguous_page
+assert 'class="copy-name"' not in ambiguous_page
 unknown_page = nx.render_text(raw, {raw: {"value": "40", "name": "", "reference": "", "href": "#"}})
 assert 'class="nx-ref nx-ref-unknown"' in unknown_page
 assert "Имя детали не определено" in unknown_page
+assert 'class="copy-name"' not in unknown_page
 unresolved_page = nx.render_text("поз. 99; 30 Гц", {}, index)
 assert 'class="nx-position-unknown"' in unresolved_page
 assert ">99</span>" in unresolved_page
