@@ -840,11 +840,19 @@ print("15f. full load and annotation owner OK")
 # 16. tt_symbol UDO text is read without a side file and feeds the same parser.
 with io.open(os.path.join(ROOT, "tt_base.json"), encoding="utf-8") as stream:
     saved_base = json.load(stream)
-expected_groups = [str(i) for i in range(1, 15)] + ["X"]
+expected_groups = ["0"] + [str(i) for i in range(1, 15)] + ["X"]
 assert list(saved_base["groups"].keys()) == expected_groups
 assert all(saved_base["groups"][group] for group in expected_groups)
-assert saved_base["empty_groups"] == ["1", "5", "8", "10", "11", "12", "14"]
-assert CT.GOST_GROUP_ORDER[0] == "1" and CT.TT["GROUP_ORDER"][0] == "1"
+assert saved_base["empty_groups"] == ["1", "3", "5", "10", "11", "12", "14"]
+assert CT.GOST_GROUP_ORDER[0] == "0" and CT.TT["GROUP_ORDER"][0] == "0"
+assert saved_base["items"][0]["id"] == 29 and saved_base["items"][0]["group"] == "0"
+assert saved_base["items"][-1]["id"] == 30 and saved_base["items"][-1]["group"] == "X"
+assert [item["id"] for item in saved_base["items"] if item["group"] == "8"] == [4, 5]
+assert "8" not in saved_base["empty_groups"] and "3" in saved_base["empty_groups"]
+assert not any(item["group"] == "3" for item in saved_base["items"])
+assert next(item for item in saved_base["items"] if item["id"] == 15)["group"] == "2"
+loaded_base = CT.TT["load_base"]()
+assert loaded_base[0]["id"] == 29 and loaded_base[-1]["id"] == 30
 size_items = [item for item in saved_base["items"] if "справ" in item.get("text", "").casefold()]
 assert len(size_items) == 1 and size_items[0]["id"] == 29
 assert size_items[0]["text"] == "Размеры для справок."
